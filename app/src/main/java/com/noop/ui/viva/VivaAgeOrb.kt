@@ -37,8 +37,8 @@ import android.graphics.Path as NativePath
 private const val FRAME_S = 1f / 30f
 
 /**
- * Where the age sits against the real one, which colours the orb: green younger, cyan on track, yellow up to two
- * years older, purple beyond. Locked is the same orb drained of colour, slower and without arcs.
+ * The four colours of the Pace of Aging bar, healthiest first, which the orb takes from the pace ([paceTint]).
+ * Locked is the same orb drained of colour, slower and without arcs.
  */
 enum class VivaAgeMood(val shell: Color, val glow: Color) {
     YOUNGER(VivaStyle.orbYoungerMesh, VivaStyle.orbYoungerGlow),
@@ -46,17 +46,6 @@ enum class VivaAgeMood(val shell: Color, val glow: Color) {
     OLDER(VivaStyle.orbOlderMesh, VivaStyle.orbOlderGlow),
     MUCH_OLDER(VivaStyle.orbMuchOlderMesh, VivaStyle.orbMuchOlderGlow),
     LOCKED(VivaStyle.orbLocked, VivaStyle.orbLocked),
-    ;
-
-    companion object {
-        /** Half a year either side of the real age still reads as on track; two years past it is much older. */
-        fun of(age: Double, realAge: Double): VivaAgeMood = when {
-            age <= realAge - 0.5 -> YOUNGER
-            age >= realAge + 2.0 -> MUCH_OLDER
-            age >= realAge + 0.5 -> OLDER
-            else -> ON_TRACK
-        }
-    }
 }
 
 /**

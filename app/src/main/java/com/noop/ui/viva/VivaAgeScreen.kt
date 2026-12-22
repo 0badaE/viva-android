@@ -159,23 +159,20 @@ fun VivaAgeScreen(viewModel: AppViewModel, onBack: () -> Unit) {
             is VivaAgeState.Locked -> LockedHero(s.nights)
             is VivaAgeState.Ready -> {
                 val r = s.result
-                // The marker runs from -1x to the pace and the orb takes the colour of the band under it, then
-                // settles on its own; held at the end under reduced motion or battery saver.
+                // The marker runs from -1x to the pace and the orb takes and keeps the colour under it; held at the
+                // end under reduced motion or battery saver.
                 val still = com.noop.ui.rememberPoseStill()
                 val target = r.pace.toFloat().coerceIn(-1f, 3f)
                 val sweep = remember(r) { Animatable(if (still) target else -1f) }
-                val settle = remember(r) { Animatable(if (still) 1f else 0f) }
                 LaunchedEffect(r) {
                     if (still) return@LaunchedEffect
                     sweep.animateTo(target, tween(3500, delayMillis = 400, easing = CubicBezierEasing(0.45f, 0f, 0.25f, 1f)))
-                    settle.animateTo(1f, tween(900))
                 }
-                val mood = VivaAgeMood.of(r.age, r.realAge)
                 WeekHeader(r.asOf)
                 val span = target + 1f
                 AgeHero(
                     r,
-                    tint = { if (settle.value >= 1f) null else blendTint(paceTint(sweep.value), mood.shell to mood.glow, settle.value) },
+                    tint = { paceTint(sweep.value) },
                     progress = { if (span <= 0f) 1f else ((sweep.value + 1f) / span).coerceIn(0f, 1f) },
                 )
                 if (r.calibrating) CalibratingNote()
@@ -232,8 +229,7 @@ private fun WeekHeader(asOf: LocalDate) {
 }
 
 @Composable
-private fun AgeHero(r: VivaAge.Result, tint: (() -> Pair<Color, Color>?)? = null, progress: () -> Float = { 1f }) {
-    val mood = VivaAgeMood.of(r.age, r.realAge)
+private fun AgeHero(r: VivaAge.Result, tint: () -> Pair<Color, Color>, progress: () -> Float) {
     val bloom = remember { Animatable(0f) }
     val support = remember { Animatable(0f) }
     LaunchedEffect(r.age) {
@@ -246,7 +242,7 @@ private fun AgeHero(r: VivaAge.Result, tint: (() -> Pair<Color, Color>?)? = null
     }
     val label = "Viva Age ${VivaAgeText.age(r.age)}, ${VivaAgeText.difference(r.age, r.realAge)}"
     Box(Modifier.fillMaxWidth().height(380.dp).clipToBounds().semantics(mergeDescendants = true) { contentDescription = label }, contentAlignment = Alignment.Center) {
-        VivaAgeOrb(mood, Modifier.fillMaxSize(), bloom = { bloom.value }, tint = tint)
+        VivaAgeOrb(VivaAgeMood.ON_TRACK, Modifier.fillMaxSize(), bloom = { bloom.value }, tint = tint)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // The number counts on the Pace of Aging marker's own clock, so it lands with the bar and the colour.
             val shown = r.realAge + (r.age - r.realAge) * progress().toDouble()
@@ -257,11 +253,7 @@ private fun AgeHero(r: VivaAge.Result, tint: (() -> Pair<Color, Color>?)? = null
                 VivaAgeText.difference(r.age, r.realAge),
                 Modifier.graphicsLayer { alpha = support.value; translationY = (1f - support.value) * 10.dp.toPx() },
                 style = VivaFont.bodyStrong,
-                color = when (mood) {
-                    VivaAgeMood.OLDER, VivaAgeMood.MUCH_OLDER -> VivaStyle.warning
-                    VivaAgeMood.YOUNGER -> VivaStyle.positive
-                    else -> VivaStyle.textSecondary
-                },
+                color = tint().first, // the orb's own, so the page has one colour with one meaning: the pace
             )
         }
     }
@@ -383,10 +375,6 @@ internal fun paceTint(pace: Float): Pair<Color, Color> {
     return colorAlong(x, paceStopColors { it.shell }) to colorAlong(x, paceStopColors { it.glow })
 }
 
-/** [from] blended toward [to] by [t] (0..1), mesh and glow alike. */
-internal fun blendTint(from: Pair<Color, Color>, to: Pair<Color, Color>, t: Float): Pair<Color, Color> =
-    androidx.compose.ui.graphics.lerp(from.first, to.first, t) to androidx.compose.ui.graphics.lerp(from.second, to.second, t)
-
 @Composable
 private fun MetricRow(m: Metric, r: VivaAge.Result) {
     val years = r.impacts.getValue(m)
@@ -475,20 +463,21 @@ fun VivaAgeCard(viewModel: AppViewModel, onOpen: () -> Unit) {
         state = if (loaderDays.isEmpty()) VivaAgeState.Loading else orFallback<VivaAgeState>(VivaAgeState.Loading) { loadVivaAgeState(viewModel, loaderDays, context) }
     }
     val ready = state as? VivaAgeState.Ready
-    val mood = ready?.let { VivaAgeMood.of(it.result.age, it.result.realAge) } ?: VivaAgeMood.LOCKED
+    // The colour the page's orb ends on: the pace's own.
+    val tint = ready?.let { paceTint(it.result.pace.toFloat()) }
     val shape = RoundedCornerShape(VivaStyle.cardRadius)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(VivaStyle.card.copy(alpha = 0.55f), shape)
-            .border(1.dp, mood.shell.copy(alpha = 0.55f), shape)
+            .border(1.dp, (tint?.first ?: VivaAgeMood.LOCKED.shell).copy(alpha = 0.55f), shape)
             .vivaPressable(onOpen)
             .padding(VivaStyle.cardPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-            VivaAgeOrb(mood, Modifier.size(240.dp))
+            VivaAgeOrb(if (ready != null) VivaAgeMood.ON_TRACK else VivaAgeMood.LOCKED, Modifier.size(240.dp), tint = { tint })
             when (val s = state) {
                 is VivaAgeState.Ready -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(VivaAgeText.age(s.result.age), style = VivaFont.number(44), color = VivaStyle.textPrimary)

@@ -27,10 +27,6 @@ class VivaAgeTextTest {
         assertEquals("3.0 years older", VivaAgeText.difference(33.0, 30.0))
         assertEquals("1.5 years younger", VivaAgeText.difference(28.5, 30.0))
         assertEquals("Right on your real age", VivaAgeText.difference(30.01, 30.0))
-        assertEquals(VivaAgeMood.OLDER, VivaAgeMood.of(31.0, 30.0))
-        assertEquals(VivaAgeMood.MUCH_OLDER, VivaAgeMood.of(32.5, 30.0))      // two years past is much older
-        assertEquals(VivaAgeMood.ON_TRACK, VivaAgeMood.of(30.4, 30.0))
-        assertEquals(VivaAgeMood.YOUNGER, VivaAgeMood.of(29.5, 30.0))
     }
 
     @Test
@@ -51,11 +47,12 @@ class VivaAgeTextTest {
         assertEquals(mood(VivaAgeMood.OLDER), paceTint(1.5f))
         assertEquals(mood(VivaAgeMood.MUCH_OLDER), paceTint(2.5f))
         // At 1x, the calendar's own pace, it is halfway from cyan to amber: the bar's colour under the marker.
-        assertEquals(blendTint(mood(VivaAgeMood.ON_TRACK), mood(VivaAgeMood.OLDER), 0.5f), paceTint(1f))
+        val (cyan, amber) = mood(VivaAgeMood.ON_TRACK) to mood(VivaAgeMood.OLDER)
+        fun half(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color) = androidx.compose.ui.graphics.lerp(a, b, 0.5f)
+        assertEquals(half(cyan.first, amber.first) to half(cyan.second, amber.second), paceTint(1f))
         assertEquals(mood(VivaAgeMood.MUCH_OLDER), paceTint(3f))
         // Just short of 1x it is on its way from cyan to amber: neither one yet.
         val edge = paceTint(0.95f)
         assert(edge != mood(VivaAgeMood.ON_TRACK) && edge != mood(VivaAgeMood.OLDER))
-        assertEquals(mood(VivaAgeMood.OLDER), blendTint(mood(VivaAgeMood.ON_TRACK), mood(VivaAgeMood.OLDER), 1f))
     }
 }
