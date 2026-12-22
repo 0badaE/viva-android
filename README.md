@@ -13,7 +13,7 @@ on the same wrist.
   <img src="docs/screenshots/sleep.png" width="19%" alt="Last night's sleep: heart rate through the night and time in each stage" />
   <img src="docs/screenshots/health-monitor.png" width="19%" alt="Health Monitor: live heart rate and five vitals against their normal ranges" />
   <img src="docs/screenshots/stress-monitor-and-strain-recovery.png" width="19%" alt="Stress Monitor graph and the weekly Strain and Recovery chart" />
-  <img src="docs/screenshots/journal.png" width="19%" alt="Journal: daily habit questions" />
+  <img src="docs/screenshots/viva-age.png" width="19%" alt="Viva Age: the age in a glowing orb coloured by the Pace of Aging, with the habits behind it" />
 </p>
 <p align="center"><sub>Screenshots were taken at different times and on different days, so their numbers don't line up with each other.</sub></p>
 
@@ -23,6 +23,8 @@ on the same wrist.
   strap's own sleep state, offloaded over BLE and stored in an on-device SQLite (Room) database.
 - **Scores like the reference app.** Sleep Performance, sleep need and debt, Recovery, Day Strain, heart-rate
   zones, Stress (0–3), HRV, resting HR, breathing rate, SpO2, skin temperature and VO2 max.
+- **Shows a Viva Age.** Nine habits (sleep, activity and fitness) are weighed against healthy benchmarks to
+  estimate how old your body acts, and Pace of Aging shows how fast your last 30 days are moving it.
 - **Logs activities automatically.** Walks, runs, workouts and sauna are detected from heart rate, motion
   and skin temperature.
 - **Has a WHOOP-style interface.** Home dashboard, pillar detail screens, Health Monitor, Stress Monitor,
