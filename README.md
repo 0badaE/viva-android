@@ -49,7 +49,7 @@ inputs can't get closer with any formula tested, which is written up as an open 
 
 **Where it stands out:** the open formulas it builds on are fitted on WHOOP's own exported numbers. Viva
 measures those numbers itself from the strap's raw signals (HRV within 1.3 ms, breathing within 0.3/min,
-skin temperature within 0.18 °C) and still lands within 0.3 points of the formulas' own best on recovery.
+skin temperature within 0.12 °C) and still lands within 0.3 points of the formulas' own best on recovery.
 Details in [Where Viva stands out](VIVA-FORMULAS.md#where-viva-stands-out).
 
 ## Tech

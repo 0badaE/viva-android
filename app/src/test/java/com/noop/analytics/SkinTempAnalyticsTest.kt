@@ -92,6 +92,18 @@ class SkinTempAnalyticsTest {
     }
 
     @Test
+    fun aDenseWarmUpDoesNotOutvoteTheRestOfTheNight() {
+        // A reading every second for 10 min while the strap warms up, then a 40 s burst every 30 min: the
+        // cold readings are the majority by count (600 of 1,000) but a small part of the night.
+        val start = 5_500_000L
+        val warmUp = (0 until 600).map { skin(start + it, 2950) }
+        val bursts = (1..10).flatMap { b -> (0 until 40).map { skin(start + b * 1800L + it, 3400) } }
+        val temps = warmUp + bursts
+        val night = AnalyticsEngine.wornNightlySkinTempC(listOf(session(start, 19_800)), temps.map { hr(it.ts) }, temps)
+        assertEquals(34.0, night!!, 1e-9)
+    }
+
+    @Test
     fun emptyInputsAreNull() {
         assertNull(AnalyticsEngine.wornNightlySkinTempC(emptyList(), emptyList(), emptyList()))
     }

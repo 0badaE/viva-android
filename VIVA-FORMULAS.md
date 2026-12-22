@@ -40,7 +40,7 @@ The measurement methods Viva developed:
 |---|---|---|---|
 | HRV | mean RMSSD of the sleep windows, weighted by stage: light 1, deep 1.75, REM 0.3 | **1.4 ms** | 38 nights (RMS) |
 | Breathing rate | strongest 9–30 /min rhythm in the beat-to-beat intervals | **0.3 /min** | 5 nights |
-| Skin temperature | median of the worn, in-sleep readings | **0.18 °C** | 23 nights |
+| Skin temperature | time-weighted median of the worn, in-sleep readings | **0.12 °C** | 38 nights |
 | SpO2 | nightly mean of the strap's blood-oxygen reading | **0.22 %** | 7 nights |
 | Auto-logged activities | heart-rate reserve + motion + skin temperature | **21 of 23 caught, 0.4 extra a day** | 23 activities |
 
@@ -197,10 +197,11 @@ $$\text{resting HR} = \text{30th percentile of the night's 5-minute mean heart r
   HRV can differ by 10 % whatever the method
 - **Breathing rate:** per 5-minute window, the strongest rhythm between 9 and 30 per minute in the beat-to-beat
   intervals (resampled at 4 Hz, Hann window); the night's median
-- **Skin temperature:** median of the worn, in-sleep readings (an arm out of the covers drags a mean down)
+- **Skin temperature:** median of the worn, in-sleep readings (an arm out of the covers drags a mean down), each
+  weighted by the time it stands for, at most 15 minutes a side, because the strap sends them in uneven bursts
 - **SpO2:** nightly mean of the strap's blood-oxygen reading, kept between 70 and 100 %
 
-**Off by:** HRV 1.4 ms (38 nights), breathing 0.3 per minute, skin temperature 0.18 °C, SpO2 0.22 %.
+**Off by:** HRV 1.4 ms (38 nights), breathing 0.3 per minute, skin temperature 0.12 °C (38 nights), SpO2 0.22 %.
 
 ---
 
