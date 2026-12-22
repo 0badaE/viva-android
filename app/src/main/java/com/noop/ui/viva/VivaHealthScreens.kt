@@ -334,6 +334,11 @@ fun VivaHealthTabScreen(
         // the beats), and the full day only when the strap banked nothing in that hour.
         val now = System.currentTimeMillis() / 1000L
         stress = (vivaStressNow(viewModel, loaderDays, nowSeconds = now, from = now - 3_600L) ?: vivaStressNow(viewModel, loaderDays, nowSeconds = now))?.value
+        // The demo has no heart rate to read, so its card shows the day's stored score, as Home does.
+        if (stress == null && com.noop.BuildConfig.ENABLE_DEMO) {
+            val today = java.time.LocalDate.now().toString()
+            stress = viewModel.repo.metricSeries("my-whoop", "stress", today, today).lastOrNull()?.value
+        }
         stressLoaded = true
     }
 

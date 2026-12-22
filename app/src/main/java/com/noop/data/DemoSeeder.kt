@@ -1,7 +1,11 @@
 package com.noop.data
 
+import com.noop.data.DemoValue.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.PI
@@ -17,10 +21,10 @@ import kotlin.random.Random
  * Insights, Explore, Compare, Apple Health — with no strap and no import required.
  *
  * The caller gates this to `BuildConfig.ENABLE_DEMO`, so the full app never seeds and
- * starts clean. It is a no-op if "my-whoop" already holds daily rows, so it runs at most
- * once and never clobbers real data.
+ * starts clean. Each launch adds only the days not stored yet, so the demo always reaches
+ * today; [rewriteToday] is the one path that rewrites a stored day.
  *
- * Everything here is **synthetic and deterministic** (fixed RNG seed). Nothing is real
+ * Everything here is **synthetic and deterministic** (the RNG is seeded by date). Nothing is real
  * biometric data. Values are physiologically plausible and internally correlated
  * (recovery ↔ HRV ↔ resting-HR ↔ sleep; strain ↔ workouts; a slow fitness drift over
  * the window) so the charts, trends and insights all read like a real account.
@@ -38,6 +42,9 @@ object DemoSeeder {
     private const val WHOOP_NOOP = "$WHOOP-noop"
     private const val DAYS = 120
 
+    /** The sample charge shown until one is chosen: the demo has no strap to ask. */
+    const val BATTERY_PCT = 82.0
+
     /** Effort rescale factor: the old 0–21 strain scale → the new 0–100 Effort scale (100/21). */
     private const val STRAIN_SCALE = 100.0 / 21.0
 
@@ -45,11 +52,60 @@ object DemoSeeder {
         "Running", "Cycling", "Strength", "HIIT", "Swimming", "Yoga", "Walking", "Rowing"
     )
 
-    /** Seed only if the demo (and the user) has no daily history yet. Safe to call on every launch. */
-    suspend fun seedIfEmpty(repo: WhoopRepository) {
-        if (repo.days(WHOOP).isNotEmpty()) return
-        seed(repo)
+    private val writing = Mutex()
+
+    /** Add every day after the newest one stored, up to today. Safe to call on every launch. */
+    suspend fun seedMissingDays(repo: WhoopRepository, chosen: Map<DemoValue, Double>) = writing.withLock {
+        val newest = repo.days(WHOOP).lastOrNull()?.day.orEmpty()
+        if (newest >= LocalDate.now().toString()) return@withLock
+        val rows = rows(chosen).after(newest)
+        repo.upsertDevice(WHOOP, name = "WHOOP (demo)")
+        if (rows.workouts.isNotEmpty()) repo.upsertWorkouts(rows.workouts)
+        if (rows.journal.isNotEmpty()) repo.upsertJournal(rows.journal)
+        writeNumbers(repo, rows)
     }
+
+    /** Rewrite today's numbers. [chosen] is read under the lock, so the last of several quick edits is the one kept. */
+    suspend fun rewriteToday(repo: WhoopRepository, chosen: () -> Map<DemoValue, Double>) = writing.withLock {
+        // Workouts and journal answers are left alone: the person may have edited or deleted today's.
+        writeNumbers(repo, rows(chosen()).after(yesterday()))
+    }
+
+    private suspend fun writeNumbers(repo: WhoopRepository, rows: Rows) {
+        repo.upsertSleepSessions(rows.sleeps)
+        repo.upsertMetricSeries(rows.series)
+        repo.upsertAppleDaily(rows.apple)
+        repo.upsertDailyMetrics(rows.daily) // last: the screens reload when a daily row lands, and read the rest then
+    }
+
+    /** Today's numbers as the app will show them, with [chosen] applied. Viva Age's own come from its screen's loader. */
+    fun today(chosen: Map<DemoValue, Double>): Map<DemoValue, Double> {
+        val rows = rows(chosen).after(yesterday())
+        val day = rows.daily.single()
+        val series = rows.series.filter { it.deviceId == WHOOP }.associate { it.key to it.value }
+        return mapOf(
+            RECOVERY to day.recovery, SLEEP to series["sleep_performance"], STRAIN to day.strain?.div(STRAIN_SCALE),
+            STRESS to series["stress"], ASLEEP to day.totalSleepMin, NEED to series["sleep_need_min"],
+            EFFICIENCY to day.efficiency, CONSISTENCY to series["sleep_consistency"], HRV to day.avgHrv,
+            RESTING_HR to day.restingHr?.toDouble(), RESPIRATORY_RATE to day.respRateBpm, BLOOD_OXYGEN to day.spo2Pct,
+            SKIN_TEMP to day.skinTempDevC, STEPS to day.steps?.toDouble(), CALORIES to day.activeKcalEst,
+            BATTERY to (chosen[BATTERY] ?: BATTERY_PCT),
+        ).mapValues { it.value ?: 0.0 }
+    }
+
+    private class Rows(
+        val daily: List<DailyMetric>, val sleeps: List<SleepSession>, val series: List<MetricSeriesRow>,
+        val apple: List<AppleDaily>, val workouts: List<WorkoutRow>, val journal: List<JournalEntry>,
+    ) {
+        /** Only the rows of days later than [day] (yyyy-MM-dd; empty keeps all). A night belongs to the day it ends. */
+        fun after(day: String) = Rows(
+            daily.filter { it.day > day }, sleeps.filter { localDay(it.endTs) > day }, series.filter { it.day > day },
+            apple.filter { it.day > day }, workouts.filter { localDay(it.startTs) > day }, journal.filter { it.day > day },
+        )
+    }
+
+    private fun yesterday(): String = LocalDate.now().minusDays(1).toString()
+    private fun localDay(ts: Long): String = Instant.ofEpochSecond(ts).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
     /**
      * Demo-only: seed a SECOND paired device (a Polar H10) into the registry so the Devices screen shows
@@ -85,12 +141,14 @@ object DemoSeeder {
     private fun SourceCoordinatorIsWhoop(d: PairedDeviceRow): Boolean =
         d.id == "my-whoop" || d.brand.equals("WHOOP", ignoreCase = true)
 
-    private suspend fun seed(repo: WhoopRepository) {
-        val rng = Random(0xC0FFEE)
+    /** The days with [chosen] in place, every number not chosen held at its original so that none follows another. */
+    private fun rows(chosen: Map<DemoValue, Double>): Rows =
+        generate(if (chosen.isEmpty()) chosen else today(emptyMap()) + chosen)
+
+    /** The [DAYS] days ending today, with today's [chosen] numbers in place of the synthetic ones. */
+    private fun generate(chosen: Map<DemoValue, Double>): Rows {
         val zone = ZoneId.systemDefault()
         val startDay = LocalDate.now().minusDays((DAYS - 1).toLong())
-
-        repo.upsertDevice(WHOOP, name = "WHOOP (demo)")
 
         val daily = ArrayList<DailyMetric>(DAYS)
         val sleeps = ArrayList<SleepSession>(DAYS)
@@ -106,6 +164,8 @@ object DemoSeeder {
         for (i in 0 until DAYS) {
             val date = startDay.plusDays(i.toLong())
             val day = date.toString() // ISO yyyy-MM-dd
+            val rng = Random(date.toEpochDay()) // by date, so a day reads the same whichever launch adds it
+            val own = if (i == DAYS - 1) chosen else emptyMap()
             val weekend = date.dayOfWeek.value >= 6
             fitness += 0.012
 
@@ -114,27 +174,27 @@ object DemoSeeder {
             val nWorkouts = if (trains) 1 else 0   // one a day: two same-sport sessions overlapped on the timeline
 
             // --- sleep architecture ---
-            val totalSleep = gauss(rng, 430.0, 35.0).coerceIn(300.0, 540.0)
-            val efficiency = gauss(rng, 89.0, 4.0).coerceIn(72.0, 98.0)
-            val deep = (totalSleep * gauss(rng, 0.20, 0.03)).coerceIn(35.0, 130.0)
-            val rem = (totalSleep * gauss(rng, 0.23, 0.03)).coerceIn(45.0, 150.0)
-            val light = (totalSleep - deep - rem).coerceAtLeast(60.0)
+            val totalSleep = gauss(rng, 430.0, 35.0).coerceIn(300.0, 540.0).let { own[ASLEEP] ?: it }
+            val efficiency = gauss(rng, 89.0, 4.0).coerceIn(72.0, 98.0).let { own[EFFICIENCY] ?: it }
+            val deep = (totalSleep * gauss(rng, 0.20, 0.03)).coerceAtMost(130.0)
+            val rem = (totalSleep * gauss(rng, 0.23, 0.03)).coerceAtMost(150.0)
+            val light = totalSleep - deep - rem
             val disturbances = gauss(rng, 6.0, 3.0).coerceIn(0.0, 18.0).toInt()
 
             // --- autonomic markers ---
             val hrv = (gauss(rng, 78.0 + fitness * 1.5, 12.0) + (if (weekend) 6 else 0) - nWorkouts * 4)
-                .coerceIn(28.0, 150.0)
+                .coerceIn(28.0, 150.0).let { own[HRV] ?: it }
             val rhr = (gauss(rng, 56.0 - fitness * 0.4, 3.0) + nWorkouts * 1.2)
-                .coerceIn(42.0, 70.0).toInt()
-            val spo2 = gauss(rng, 96.5, 0.8).coerceIn(93.0, 100.0)
-            val skinTempDev = gauss(rng, 0.0, 0.25).coerceIn(-1.2, 1.4)
-            val resp = gauss(rng, 14.6, 0.9).coerceIn(11.0, 19.0)
+                .coerceIn(42.0, 70.0).let { own[RESTING_HR] ?: it }.toInt()
+            val spo2 = gauss(rng, 96.5, 0.8).coerceIn(93.0, 100.0).let { own[BLOOD_OXYGEN] ?: it }
+            val skinTempDev = gauss(rng, 0.0, 0.25).coerceIn(-1.2, 1.4).let { own[SKIN_TEMP] ?: it }
+            val resp = gauss(rng, 14.6, 0.9).coerceIn(11.0, 19.0).let { own[RESPIRATORY_RATE] ?: it }
 
-            // --- sleep and recovery scored by the app's own formulas, so the two always agree with what it shows ---
-            val demoNeedMin = (totalSleep + gauss(rng, 25.0, 20.0)).coerceIn(420.0, 560.0)
-            val consistency = gauss(rng, 80.0, 8.0).coerceIn(40.0, 100.0)
-            val sleepPerf = com.noop.analytics.RestScorer.performance(totalSleep, demoNeedMin, consistency, efficiency) ?: 0.0
-            val recovery = (com.noop.analytics.VivaRecovery.score(hrv, pastHrv, totalSleep, demoNeedMin)
+            // --- sleep and recovery scored by the app's own formulas, so the two always agree with what it shows (a chosen score wins) ---
+            val demoNeedMin = (totalSleep + gauss(rng, 25.0, 20.0)).coerceIn(420.0, 560.0).let { own[NEED] ?: it }
+            val consistency = gauss(rng, 80.0, 8.0).coerceIn(40.0, 100.0).let { own[CONSISTENCY] ?: it }
+            val sleepPerf = own[SLEEP] ?: com.noop.analytics.RestScorer.performance(totalSleep, demoNeedMin, consistency, efficiency) ?: 0.0
+            val recovery = own[RECOVERY] ?: (com.noop.analytics.VivaRecovery.score(hrv, pastHrv, totalSleep, demoNeedMin)
                 ?: (40 + (hrv - 70) * 0.55 + (efficiency - 85) * 0.6 + gauss(rng, 0.0, 5.0)))   // first nights, no history yet
                 .coerceIn(8.0, 99.0)
             pastHrv += hrv
@@ -144,7 +204,11 @@ object DemoSeeder {
             val strain = (
                 (if (nWorkouts == 0) gauss(rng, 7.5, 1.8)
                 else gauss(rng, 13.5, 2.4) + (nWorkouts - 1) * 2.5) * STRAIN_SCALE
-                ).coerceIn(3.0 * STRAIN_SCALE, 100.0)
+                ).coerceIn(3.0 * STRAIN_SCALE, 100.0).let { synthetic -> own[STRAIN]?.times(STRAIN_SCALE) ?: synthetic }
+
+            val steps = gauss(rng, 8500.0, 2600.0).coerceIn(1200.0, 19000.0).let { own[STEPS] ?: it }.toInt()
+            val basalKcal = round1(gauss(rng, 1650.0, 40.0))
+            val calories = own[CALORIES] ?: (basalKcal + (steps * 0.045 + nWorkouts * 220).coerceIn(120.0, 1400.0))
 
             daily.add(
                 DailyMetric(
@@ -154,29 +218,32 @@ object DemoSeeder {
                     disturbances = disturbances, restingHr = rhr, avgHrv = round1(hrv),
                     recovery = round1(recovery), strain = round1(strain), exerciseCount = nWorkouts,
                     spo2Pct = round1(spo2), skinTempDevC = round2(skinTempDev), respRateBpm = round1(resp),
+                    steps = steps, activeKcalEst = round1(calories),
                 )
             )
 
             // --- sleep session: previous night ~23:10 → wake ---
             val onset = date.minusDays(1).atTime(23, 10).atZone(zone).toEpochSecond() + rng.nextInt(-1800, 1800)
-            val inBedSec = ((totalSleep + totalSleep * (100 - efficiency) / 100) * 60).toLong()
+            val inBedSec = (totalSleep * 100 / efficiency * 60).toLong()
             sleeps.add(
                 SleepSession(
                     deviceId = WHOOP, startTs = onset, endTs = onset + inBedSec,
                     efficiency = round1(efficiency), restingHr = rhr, avgHrv = round1(hrv),
-                    stagesJSON = stagesJson(deep, rem, light, disturbances),
+                    stagesJSON = stagesJson(deep, rem, light, awake = inBedSec / 60.0 - totalSleep),
                 )
             )
 
-            // --- long-format extras (body composition) under my-whoop ---
+            // --- body composition, under the source and keys a health import writes ---
             weight += gauss(rng, -0.02, 0.18)
-            series.add(MetricSeriesRow(WHOOP, day, "weightKg", round2(weight)))
+            series.add(MetricSeriesRow(APPLE, day, "weight", round2(weight)))
             series.add(
                 MetricSeriesRow(
-                    WHOOP, day, "bodyFatPct",
-                    round1((18.0 - fitness * 0.2 + gauss(rng, 0.0, 0.4)).coerceIn(10.0, 24.0))
+                    APPLE, day, "body_fat",
+                    round1((18.0 - fitness * 0.2 + gauss(rng, 0.0, 0.4)).coerceIn(10.0, 24.0).let { fat -> own[LEAN_MASS]?.let { 100.0 - it } ?: fat })
                 )
             )
+            series.add(MetricSeriesRow(WHOOP_NOOP, day, "vo2max_est",
+                own[VO2_MAX] ?: round1((44.0 + i * 0.05 + gauss(rng, 0.0, 0.4)).coerceIn(42.0, 52.0))))
             // Export-verbatim sleep figures (same metricSeries keys the importers write), so
             // the demo Sleep tiles exercise the prefer-imported path.
             series.add(MetricSeriesRow(WHOOP, day, "sleep_performance", round1(sleepPerf)))
@@ -186,13 +253,12 @@ object DemoSeeder {
                 round1((demoNeedMin - totalSleep).coerceAtLeast(0.0))))
 
             // --- Apple Health daily aggregate ---
-            val steps = gauss(rng, 8500.0, 2600.0).coerceIn(1200.0, 19000.0).toInt()
             apple.add(
                 AppleDaily(
                     deviceId = APPLE, day = day,
                     steps = steps,
-                    activeKcal = round1((steps * 0.045 + nWorkouts * 220).coerceIn(120.0, 1400.0)),
-                    basalKcal = round1(gauss(rng, 1650.0, 40.0)),
+                    activeKcal = round1((calories - basalKcal).coerceAtLeast(0.0)),
+                    basalKcal = basalKcal,
                     vo2max = round1((46 + fitness * 0.3 + gauss(rng, 0.0, 0.5)).coerceIn(38.0, 56.0)),
                     avgHr = gauss(rng, 72.0, 5.0).toInt(),
                     maxHr = gauss(rng, 150.0, 12.0).toInt(),
@@ -244,16 +310,16 @@ object DemoSeeder {
             }
         }
 
-        // --- weekly Fitness Age + VO2max estimate (the engine stamps these on each week's
+        // --- weekly Fitness Age (the engine stamps these on each week's
         // Saturday; mirror that here so the Fitness Age screen renders in the demo build).
-        // Trends from ~42 → ~36 (younger) as the demo "fitness" drift climbs; vo2max ~44 → ~50.
+        // Trends from ~42 → ~36 (younger) as the demo "fitness" drift climbs.
         var fitnessAge = 42.0
-        var vo2 = 44.0
         var vitality = 55.0      // weekly Vitality (0–100) trending up as the demo habits improve
         var bodyAgeDemo = 40.0   // Body Age (years) trending down (younger)
         for (i in 0 until DAYS) {
             val date = startDay.plusDays(i.toLong())
             if (date.dayOfWeek.value != 6) continue // 6 = Saturday
+            val rng = Random(-date.toEpochDay())
             val day = date.toString()
             // Seed under the NOOP-COMPUTED source (WHOOP_NOOP), exactly where the IntelligenceEngine writes
             // these derived weekly scores in the real app — so the Health screen, the Today "Your cards"
@@ -261,14 +327,11 @@ object DemoSeeder {
             // of showing "No Data". Trends ~42 → ~34 (younger) for Fitness age; vitality climbs ~55 → ~80.
             series.add(MetricSeriesRow(WHOOP_NOOP, day, "fitness_age",
                 round1((fitnessAge + gauss(rng, 0.0, 0.3)).coerceIn(34.0, 44.0))))
-            series.add(MetricSeriesRow(WHOOP_NOOP, day, "vo2max_est",
-                round1((vo2 + gauss(rng, 0.0, 0.4)).coerceIn(42.0, 52.0))))
             series.add(MetricSeriesRow(WHOOP_NOOP, day, "vitality",
                 round1((vitality + gauss(rng, 0.0, 1.0)).coerceIn(40.0, 80.0))))
             series.add(MetricSeriesRow(WHOOP_NOOP, day, "body_age",
                 round1((bodyAgeDemo + gauss(rng, 0.0, 0.3)).coerceIn(30.0, 45.0))))
             fitnessAge -= 0.75 // ~6 yr younger across the 8 seeded Saturdays
-            vo2 += 0.75
             vitality += 2.0
             bodyAgeDemo -= 0.6
         }
@@ -287,16 +350,12 @@ object DemoSeeder {
                 val rhr = d.restingHr?.toDouble() ?: continue
                 val hrv = d.avgHrv ?: continue
                 val z = 0.6 * ((rhr - rMean) / rSd) - 0.6 * ((hrv - hMean) / hSd)
-                series.add(MetricSeriesRow(WHOOP, d.day, "stress", round2((1.5 + z).coerceIn(0.0, 3.0))))
+                val stress = chosen[STRESS]?.takeIf { d === daily.last() } ?: (1.5 + z).coerceIn(0.0, 3.0)
+                series.add(MetricSeriesRow(WHOOP, d.day, "stress", round2(stress)))
             }
         }
 
-        repo.upsertDailyMetrics(daily)
-        repo.upsertSleepSessions(sleeps)
-        repo.upsertMetricSeries(series)
-        repo.upsertAppleDaily(apple)
-        if (workouts.isNotEmpty()) repo.upsertWorkouts(workouts)
-        if (journal.isNotEmpty()) repo.upsertJournal(journal)
+        return Rows(daily, sleeps, series, apple, workouts, journal)
     }
 
     // MARK: - helpers
@@ -321,14 +380,14 @@ object DemoSeeder {
     }
 
     /** A plausible light→deep→rem cycle as a stage-segments array (minutes). Tolerant by design. */
-    private fun stagesJson(deep: Double, rem: Double, light: Double, awakeMin: Int): String {
+    private fun stagesJson(deep: Double, rem: Double, light: Double, awake: Double): String {
         val arr = JSONArray()
         fun seg(stage: String, min: Double) {
             arr.put(JSONObject().put("stage", stage).put("min", round1(min)))
         }
-        seg("light", light * 0.35); seg("deep", deep * 0.6); seg("light", light * 0.30)
-        seg("rem", rem * 0.6); seg("deep", deep * 0.4); seg("light", light * 0.35)
-        seg("rem", rem * 0.4); seg("awake", awakeMin.toDouble())
+        seg("light", light * 0.35); seg("deep", deep * 0.6); seg("awake", awake * 0.4); seg("light", light * 0.30)
+        seg("rem", rem * 0.6); seg("awake", awake * 0.4); seg("deep", deep * 0.4); seg("light", light * 0.35)
+        seg("rem", rem * 0.4); seg("awake", awake * 0.2)
         return arr.toString()
     }
 }

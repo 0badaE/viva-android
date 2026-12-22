@@ -1492,10 +1492,10 @@ fun TodayScreen(
                 val openStrap = { onOpenRoute(com.noop.ui.viva.VivaShell.DEVICE_SETTINGS) }
                 when (
                     val battery = HeaderBatteryDisplay.resolve(
-                        // The demo has no strap to ask, so it shows a sample charge.
+                        // The demo has no strap to ask, so it shows the charge from its Demo Numbers page.
                         activeIsWhoop = activeIsWhoop || com.noop.BuildConfig.ENABLE_DEMO,
                         connected = liveSnap.connected || com.noop.BuildConfig.ENABLE_DEMO,
-                        strapPct = if (com.noop.BuildConfig.ENABLE_DEMO) 82.0 else liveSnap.batteryPct, ringPct = ouraBatteryPct,
+                        strapPct = if (com.noop.BuildConfig.ENABLE_DEMO) com.noop.data.DemoValues.battery(context) else liveSnap.batteryPct, ringPct = ouraBatteryPct,
                     )
                 ) {
                     HeaderBatteryDisplay.State.NotActiveDevice -> Unit

@@ -2,6 +2,8 @@ package com.noop.ui.viva
 
 import com.noop.analytics.VivaAge
 import com.noop.data.DailyMetric
+import com.noop.data.DemoValue
+import com.noop.data.DemoValues
 import com.noop.ui.AppViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -64,10 +66,11 @@ suspend fun loadVivaAgeState(viewModel: AppViewModel, days: List<DailyMetric>, c
     val zone = ZoneId.systemDefault()
     val today = com.noop.ui.logicalDayNow(zone)
     val profile = com.noop.ui.ProfileStore.from(context)
-    val key = java.util.Objects.hash(days, today, profile.dateOfBirthMillis, profile.sex, profile.hrMax)
+    val chosen = if (com.noop.BuildConfig.ENABLE_DEMO) DemoValues.chosen(context) else emptyMap()
+    val key = java.util.Objects.hash(days, today, profile.dateOfBirthMillis, profile.sex, profile.hrMax, chosen)
     VivaAgeCache.state?.takeIf { VivaAgeCache.key == key }?.let { return it }
     val result = loadVivaAge(viewModel, days, today, zone, profile.hrMax.toDouble(), profile.dateOfBirthMillis, profile.sex)
-    val state = result?.let { VivaAgeState.Ready(it) } ?: VivaAgeState.Locked(
+    val state = result?.let { VivaAgeState.Ready(withDemoValues(it, chosen, profile.sex)) } ?: VivaAgeState.Locked(
         days.count { d ->
             val date = runCatching { LocalDate.parse(d.day) }.getOrNull()
             date != null && date in today.minusDays(VivaAge.UNLOCK_DAYS - 1L)..today && (d.totalSleepMin ?: 0.0) > 0.0
@@ -76,6 +79,16 @@ suspend fun loadVivaAgeState(viewModel: AppViewModel, days: List<DailyMetric>, c
     VivaAgeCache.key = key
     VivaAgeCache.state = state
     return state
+}
+
+/** Demo build only: [r] with the [chosen] numbers in place of its own; a chosen habit moves its own row, not the age. */
+internal fun withDemoValues(r: VivaAge.Result, chosen: Map<DemoValue, Double>, sex: String): VivaAge.Result {
+    val habits = chosen.mapNotNull { (value, number) -> value.habit?.let { it to number } }.toMap()
+    return r.copy(
+        age = chosen[DemoValue.VIVA_AGE] ?: r.age, pace = chosen[DemoValue.PACE] ?: r.pace,
+        sixMonth = VivaAge.Averages(r.sixMonth.values + habits), thirtyDay = VivaAge.Averages(r.thirtyDay.values + habits),
+        impacts = r.impacts + habits.mapValues { (m, number) -> VivaAge.impact(m, number, r.realAge, sex) },
+    )
 }
 
 /**

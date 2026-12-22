@@ -203,6 +203,9 @@ internal enum class Destination(
     TestCentre("test_centre", R.string.nav_test_centre, Icons.Filled.BugReport),
     GroundTruthCollector("ground_truth_collector", R.string.ground_truth_title, Icons.Filled.Sensors),
 
+    // Demo build only (see [drawerGroups]). The `viva_` prefix gives it a Viva page's own back bar.
+    DemoNumbers("viva_demo_numbers", R.string.demo_numbers_title, Icons.Filled.Tune),
+
     // The "More" tab: its own navigated page (mirroring the iOS More tab) that hosts the full
     // grouped destination list. It is NOT itself in any [DrawerGroup] — it's the door to them.
     More("more", R.string.nav_more, Icons.Filled.MoreHoriz);
@@ -234,7 +237,10 @@ internal data class DrawerGroup(
 // Mirrors the iOS RootTabView `moreTab` grouping + order one-for-one. Today / Trends / Sleep / Coach
 // are NOT listed (they're bottom-bar tabs, exactly as on iOS). Android-only screens (Vital Signs, Wake
 // Window, Notifications, Devices) are slotted into the matching iOS group.
-internal val drawerGroups: List<DrawerGroup> = listOf(
+internal val drawerGroups: List<DrawerGroup> = listOfNotNull(
+    if (com.noop.BuildConfig.ENABLE_DEMO) {
+        DrawerGroup("Demo", R.string.demo_numbers_group, listOf(Destination.DemoNumbers), defaultExpanded = true)
+    } else null,
     DrawerGroup("Insights", R.string.more_group_insights, listOf(
         // Coach is a bottom-bar tab now and is deliberately absent here, matching iOS: "K3: Coach
         // promoted to a top-level tab — no longer listed under More." Leaving it would have put the
@@ -780,6 +786,11 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                         onAllDevices = { nav.navigateTopLevel(Destination.Devices.route) },
                         onUseFileImport = { nav.navigateTopLevel(Destination.DataSources.route) },
                     ) }
+                }
+                if (com.noop.BuildConfig.ENABLE_DEMO) composable(Destination.DemoNumbers.route) {
+                    com.noop.ui.viva.VivaInShell {
+                        com.noop.ui.viva.VivaDemoNumbersScreen(viewModel, onBack = { nav.popBackStack() })
+                    }
                 }
                 composable(com.noop.ui.viva.VivaShell.HEALTH_MONITOR) {
                     com.noop.ui.viva.VivaInShell { com.noop.ui.viva.VivaHealthMonitorScreen(

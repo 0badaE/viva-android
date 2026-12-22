@@ -1,6 +1,8 @@
 package com.noop.ui.viva
 
+import com.noop.analytics.VivaAge
 import com.noop.data.DailyMetric
+import com.noop.data.DemoValue
 import java.time.LocalDate
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
@@ -39,5 +41,31 @@ class VivaAgeDataTest {
     fun ageOnCountsYearsFromTheDateOfBirth() {
         val dob = LocalDate.of(2000, 1, 1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
         assertEquals(30.0, ageOn(dob, LocalDate.of(2030, 1, 1), ZoneOffset.UTC), 0.01)
+    }
+
+    /** A number chosen in the demo shows as chosen: a habit moves its own row, never the age or the pace. */
+    @Test
+    fun demoNumbersStandAlone() {
+        val today = LocalDate.of(2030, 1, 6)
+        val month = (0L..29L).map { VivaAge.Day(today.minusDays(it), sleepHours = 7.0, steps = 8000.0, restingHr = 60.0) }
+        val base = VivaAge.compute(month, today, 40.0, "male")!!
+        assertEquals(base, withDemoValues(base, emptyMap(), "male"))
+        val out = withDemoValues(base, mapOf(DemoValue.HABIT_STEPS to 1000.0, DemoValue.VIVA_AGE to 33.0), "male")
+        assertEquals(33.0, out.age, 0.0)
+        assertEquals(base.pace, out.pace, 0.0)
+        assertEquals(1000.0, out.sixMonth.values.getValue(VivaAge.Metric.STEPS), 0.0)
+        assertEquals(VivaAge.impact(VivaAge.Metric.STEPS, 1000.0, 40.0, "male"), out.impacts.getValue(VivaAge.Metric.STEPS), 0.0)
+        assertEquals(base.impacts - VivaAge.Metric.STEPS, out.impacts - VivaAge.Metric.STEPS)
+    }
+
+    @Test
+    fun aTypedDemoNumberIsHeldToItsLimits() {
+        assertEquals(33.4, parseDemoNumber(DemoValue.VIVA_AGE, "33,4")!!, 1e-9)
+        assertEquals(3.0, parseDemoNumber(DemoValue.PACE, "9")!!, 0.0)
+        assertEquals(-0.5, parseDemoNumber(DemoValue.PACE, "-0.5")!!, 0.0)
+        assertEquals(452.0, parseDemoNumber(DemoValue.ASLEEP, "7:32")!!, 0.0)
+        assertEquals(7.5, parseDemoNumber(DemoValue.HABIT_SLEEP, "7.5")!!, 1e-9)
+        assertNull(parseDemoNumber(DemoValue.STEPS, "abc"))
+        for (v in DemoValue.entries) for (n in listOf(v.min, v.max)) assertEquals("$v", n, parseDemoNumber(v, demoNumberText(v, n))!!, 1e-9)
     }
 }

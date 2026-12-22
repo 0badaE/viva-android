@@ -42,6 +42,7 @@ import com.noop.NoopApplication
 import com.noop.R
 import com.noop.ble.WhoopModel
 import com.noop.data.DemoSeeder
+import com.noop.data.DemoValues
 import com.noop.data.WhoopRepository
 import com.noop.push.SelfHostedPushScheduler
 import kotlinx.coroutines.Dispatchers
@@ -93,10 +94,12 @@ class MainActivity : ComponentActivity() {
         CardAppearance.init(this)
 
         // Demo build only: preload a full synthetic dataset so every screen is populated
-        // out of the box (no strap, no import). No-op once seeded; never runs on the full app.
+        // out of the box (no strap, no import), and keep it reaching today; never runs on the full app.
         if (BuildConfig.ENABLE_DEMO) {
             lifecycleScope.launch(Dispatchers.IO) {
-                runCatching { DemoSeeder.seedIfEmpty(WhoopRepository.from(applicationContext)) }
+                runCatching {
+                    DemoSeeder.seedMissingDays(WhoopRepository.from(applicationContext), DemoValues.chosen(applicationContext))
+                }
                 // Also seed a 2nd PAIRED device (Polar H10) so the Devices screen shows WHOOP (Active)
                 // + a paired strap out of the box. No-op once seeded / if a real pairing exists.
                 runCatching {
