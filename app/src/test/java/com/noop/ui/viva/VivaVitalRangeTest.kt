@@ -80,6 +80,16 @@ class VivaVitalRangeTest {
     }
 
     @Test
+    fun skinDialogStatesTheMeasuredTemperature() {
+        // 33.96 and -0.46: adding the unrounded baseline (34.42) to the tile's -0.5 would read 33.9.
+        for ((measured, deviation, text) in listOf(Triple(33.96, -0.46, "34.0"), Triple(34.61, 0.24, "34.6"))) {
+            val shift = VivaVitals.skinDetailShift(measured, deviation)
+            val band = VivaVitalRange.band("skin", deviation, List(14) { 0.0 }, "°C", oneDecimal, detailShift = shift)!!
+            assertEquals("Your skin temperature of $text °C", band.detail.substringBefore(" is "))
+        }
+    }
+
+    @Test
     fun bloodOxygenUsesOneFixedRangeAndNeedsNoHistory() {
         fun spo2(value: Double) = VivaVitalRange.band("spo2", value, emptyList(), "%", whole)!!
         assertEquals(listOf(Level.GREEN, "within 95 - 100"), spo2(96.0).let { listOf(it.level, it.chip) })

@@ -235,13 +235,16 @@ internal object VivaVitals {
             val band = if (reading != null && value != null) {
                 val window = window(entry.key, value, reading.readingDay, days)
                 // Skin is banded as a deviation, but its dialog states degrees, as the reference app's does:
-                // the window's own average turns each figure back into a temperature.
-                val skinMean = if (fromBaseline) absoluteMean(reading.readingDay, days) else null
-                if (skinMean == null) {
+                // the baseline the night was judged against turns each figure back into a temperature.
+                val skinBaseline = if (fromBaseline) {
+                    days.lastOrNull { it.day == reading.readingDay }?.let(::absolute)?.let { skinDetailShift(it, value) }
+                        ?: absoluteMean(reading.readingDay, days)
+                } else null
+                if (skinBaseline == null) {
                     VivaVitalRange.band(entry.key, value, window, reading.unit, format)
                 } else {
                     VivaVitalRange.band(
-                        entry.key, value, window, reading.unit.removePrefix("Δ"), format, detailShift = skinMean,
+                        entry.key, value, window, reading.unit.removePrefix("Δ"), format, detailShift = skinBaseline,
                         detailFormat = { v -> com.noop.analytics.SkinTempDisplay.numberString(v, com.noop.analytics.SkinTempDisplay.Kind.ABSOLUTE, fahrenheit) },
                     )
                 }
@@ -270,6 +273,9 @@ internal object VivaVitals {
             )
         }
     }
+
+    /** What to add to a skin [deviation], as its tile rounds it, so the dialog states the [measured] temperature itself. */
+    fun skinDetailShift(measured: Double, deviation: Double): Double = measured - kotlin.math.floor(deviation * 10 + 0.5) / 10
 
     /** An absolute skin temperature minus the average absolute reading of the 30 nights before [readingDay]; null without history. */
     private fun absoluteDeviation(value: Double, readingDay: String?, days: List<DailyMetric>): Double? {
