@@ -1,0 +1,4 @@
+# The repository is LF. Check text out as LF on every OS too, so tests that read source files or compare
+# exported files byte for byte behave the same on Windows as anywhere else. Windows scripts keep CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf

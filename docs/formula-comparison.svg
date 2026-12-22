@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="580" viewBox="0 0 860 580" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>How far each Viva score lands from WHOOP, against other formulas</title>
+  <rect x="0" y="0" width="860" height="580" rx="14" fill="#ffffff"/>
+
+  <text x="24" y="42" font-size="20" font-weight="600" fill="#191919">How far each score lands from WHOOP</text>
+  <text x="24" y="64" font-size="12.5" fill="#666666">Mean error on one wearer, as % of each score's scale. Lower is better.</text>
+
+  <!-- grid -->
+  <g stroke="#e9e9e9" stroke-width="1">
+    <line x1="440" y1="118" x2="440" y2="462"/>
+    <line x1="620" y1="118" x2="620" y2="462"/>
+    <line x1="800" y1="118" x2="800" y2="462"/>
+  </g>
+  <g font-size="11.5" fill="#666666" text-anchor="middle">
+    <text x="260" y="482">0 %</text>
+    <text x="440" y="482">5 %</text>
+    <text x="620" y="482">10 %</text>
+    <text x="800" y="482">15 %</text>
+  </g>
+  <line x1="260" y1="112" x2="260" y2="464" stroke="#191919" stroke-width="3"/>
+  <text x="260" y="104" font-size="11.5" font-weight="700" fill="#191919" text-anchor="middle">WHOOP</text>
+
+  <!-- row labels -->
+  <g font-size="13.5" font-weight="600" fill="#191919">
+    <text x="24" y="148">Recovery</text>
+    <text x="24" y="220">Sleep performance</text>
+    <text x="24" y="292">Sleep need</text>
+    <text x="24" y="364">Day strain</text>
+    <text x="24" y="436">HR zones</text>
+  </g>
+  <g font-size="11" fill="#666666">
+    <text x="24" y="164">points of 100</text>
+    <text x="24" y="236">points of 100</text>
+    <text x="24" y="308">of WHOOP's mean need</text>
+    <text x="24" y="380">of the 0–21 scale</text>
+    <text x="24" y="452">of workout time in another zone</text>
+  </g>
+
+  <!-- connecting lines -->
+  <g stroke="#dcdcdc" stroke-width="2">
+    <line x1="390" y1="150" x2="800" y2="150"/>
+    <line x1="339" y1="222" x2="458" y2="222"/>
+    <line x1="386" y1="366" x2="469" y2="366"/>
+  </g>
+
+  <!-- dots: blue = Viva, orange = same formulas on WHOOP's inputs, aqua = other open formulas -->
+  <g stroke="#ffffff" stroke-width="2">
+    <!-- Recovery -->
+    <circle cx="389.6" cy="150" r="6.5" fill="#f47230"/>
+    <circle cx="450.8" cy="150" r="6.5" fill="#257de0"/>
+    <path d="M793 142 L807 150 L793 158 Z" fill="#00b894"/>
+    <!-- Sleep performance -->
+    <circle cx="339.2" cy="222" r="6.5" fill="#f47230"/>
+    <circle cx="458" cy="222" r="6.5" fill="#00b894"/>
+    <circle cx="429.2" cy="222" r="6.5" fill="#257de0"/>
+    <!-- Sleep need -->
+    <circle cx="483.2" cy="294" r="6.5" fill="#257de0"/>
+    <!-- Day strain -->
+    <circle cx="386" cy="366" r="6.5" fill="#257de0"/>
+    <circle cx="468.8" cy="366" r="6.5" fill="#00b894"/>
+    <!-- HR zones -->
+    <circle cx="472.4" cy="438" r="6.5" fill="#257de0"/>
+  </g>
+
+  <!-- direct labels -->
+  <g font-size="11.5" fill="#191919">
+    <text x="451" y="135" text-anchor="middle" font-weight="600">Viva 5.3 %</text>
+    <text x="370" y="171" text-anchor="middle">fed WHOOP's data 3.6 %</text>
+    <text x="790" y="171" text-anchor="end">geniemax 16.8 %, wearable5.0 20.5 % (fed WHOOP's data)</text>
+
+    <text x="429" y="207" text-anchor="middle" font-weight="600">Viva 4.7 %</text>
+    <text x="458" y="243" text-anchor="middle">wearable5.0 5.5 %</text>
+    <text x="339" y="243" text-anchor="middle">fed WHOOP's data 2.2 %</text>
+
+    <text x="483" y="279" text-anchor="middle" font-weight="600">Viva 6.2 % (33 min)</text>
+
+    <text x="386" y="351" text-anchor="middle" font-weight="600">Viva 3.5 % (0.74)</text>
+    <text x="469" y="387" text-anchor="middle">wearable5.0 5.8 % (1.21)</text>
+
+    <text x="472" y="423" text-anchor="middle" font-weight="600">Viva 5.9 %</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="12" fill="#191919">
+    <circle cx="30" cy="520" r="6" fill="#257de0"/>
+    <text x="42" y="524">Viva (its own measurements)</text>
+    <circle cx="232" cy="520" r="6" fill="#f47230"/>
+    <text x="244" y="524">Viva's formulas, fed WHOOP's own data</text>
+    <circle cx="492" cy="520" r="6" fill="#00b894"/>
+    <text x="504" y="524">Other open formulas (fed Viva's data unless noted)</text>
+    <rect x="790" y="511" width="3" height="18" fill="#191919"/>
+    <text x="799" y="524">WHOOP</text>
+  </g>
+  <text x="24" y="556" font-size="10.5" fill="#666666">Nights compared: recovery 18 nights (35 fed WHOOP's data), sleep 19 (49), sleep need 18, strain 21 days, zones 22 workouts. ▸ = off the scale.</text>
+</svg>
