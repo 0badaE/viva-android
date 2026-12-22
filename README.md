@@ -15,7 +15,7 @@ on the same wrist.
   <img src="docs/screenshots/stress-monitor-and-strain-recovery.png" width="19%" alt="Stress Monitor graph and the weekly Strain and Recovery chart" />
   <img src="docs/screenshots/viva-age.png" width="19%" alt="Viva Age: the age in a glowing orb coloured by the Pace of Aging, with the habits behind it" />
 </p>
-<p align="center"><sub>Screenshots were taken at different times and on different days, so their numbers don't line up with each other.</sub></p>
+<p align="center"><sub>Screenshots were taken on different days and during testing, some with sample data, so their numbers don't line up with each other.</sub></p>
 
 ## What it does
 
