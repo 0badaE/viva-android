@@ -100,7 +100,7 @@ suspend fun loadVivaDashboardBase(
         val minutes = VivaDashboard.zoneMinutes(w, own, restingByDay[day] ?: StrainScorer.defaultRestingHR, maxHr)
         val acc = zones.getOrPut(day) { MutableList(6) { 0.0 } }
         for (i in 0..5) acc[i] += minutes[i]
-        if (VivaDashboard.isStrength(w.sport)) strength[day] = (strength[day] ?: 0.0) + minutes.sum()
+        if (com.noop.analytics.StrainScorer.isStrength(w.sport)) strength[day] = (strength[day] ?: 0.0) + minutes.sum()
     }
     VivaDashboardExtras(
         sleepPerformance = if (full) series("sleep_performance") else emptyMap(),
@@ -205,10 +205,6 @@ object VivaDashboard {
 
     /** Lower edges of zones 1 to 5 as shares of heart-rate reserve (github.com/LeonardSEO/wearable5.0, MIT, "ZR-1"). */
     val ZONE_EDGES_HRR = listOf(0.4, 0.6, 0.7, 0.8, 0.9)
-
-    /** Sports whose time counts as strength activity. */
-    fun isStrength(sport: String): Boolean =
-        sport.lowercase(Locale.US).let { s -> listOf("weight", "strength", "lift", "functional", "crossfit").any { it in s } }
 
     /**
      * Minutes [w] spent in zones 0 to 5 by [ZONE_EDGES_HRR] (5.9 % of time misplaced against the reference on 22

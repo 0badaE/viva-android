@@ -1,6 +1,7 @@
 package com.noop.analytics
 
 import com.noop.data.HrSample
+import com.noop.data.WorkoutRow
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -399,22 +400,25 @@ object StrainScorer {
     /**
      * Viva (Android only so far): the load the default method scores, a smooth curve of heart-rate
      * reserve in place of five zones. Strain on the reference app's 0 to 21 axis is
-     * [vivaStrainFloor] + [vivaLogScale] x ln(1 + [vivaLoadScale] x load), load = sum over minutes whose
-     * reserve share x is above [vivaLoadThreshold] of e^([vivaLoadSteepness] (x - 0.5)).
+     * [vivaStrainFloor] x (1 - e^(-load / [vivaFloorLoad])) + [vivaLogScale] x ln(1 + [vivaLoadScale] x load),
+     * load = sum over minutes whose reserve share x is above [vivaLoadThreshold] of
+     * e^([vivaLoadSteepness] (x - 0.5)). No effort scores 0; past a load of about 5 the floor is whole.
+     * The heart-rate load counts at [loadShare]; [liftLoad] adds what heart rate cannot see (see [liftLoad]).
      *
      * Returned as a TRIMP on the Edwards log map, so [strainDenominator], its calibration and every
      * reader of the 0 to 100 axis stay as they are; capped where that map reaches [maxStrain].
      *
      * Constants from github.com/majcheradam/whoop-formulas (MIT), fitted on 660 cycles of one wearer. On
      * this wearer's 21 days, unchanged: 0.74 off the reference app (15 within 0.5) against 1.26 for the
-     * reserve-share-to-the-fourth curve it replaces. Lifting days still read 3 to 4 low: heart rate cannot
-     * see muscular load.
+     * reserve-share-to-the-fourth curve it replaces.
      */
     fun vivaLoadTRIMP(
         hr: List<HrSample>,
         restingHR: Double,
         hrReserve: Double,
         durations: List<Double>,
+        loadShare: Double = 1.0,
+        liftLoad: Double = 0.0,
     ): Double {
         if (hr.isEmpty()) return 0.0
         // Each minute at its mean heart rate, weighted by the time its samples cover (1 at 1 Hz; more on a sparse stream).
@@ -423,15 +427,51 @@ object StrainScorer {
             val x = (minute.sumOf { hr[it].bpm.toDouble() } / minute.size - restingHR) / hrReserve
             if (x > vivaLoadThreshold) load += exp(vivaLoadSteepness * (x - 0.5)) * minute.sumOf { durations[it] }
         }
-        val strain21 = vivaStrainFloor + vivaLogScale * ln(1.0 + vivaLoadScale * load)
+        load = load * loadShare + liftLoad
+        val strain21 = vivaStrainFloor * (1.0 - exp(-load / vivaFloorLoad)) + vivaLogScale * ln(1.0 + vivaLoadScale * load)
         // Returned as the TRIMP that [trimpToStrain] maps back to this strain on its 0-100 scale.
         return (exp(strain21 / whoopMaxStrain * lnStrainDenominator) - 1.0).coerceAtMost(strainDenominator - 1.0)
     }
     const val vivaLoadScale: Double = 0.010644
     const val vivaLogScale: Double = 8.531223
     const val vivaStrainFloor: Double = 3.756623
+    /** Viva's own: how fast the floor builds with load, chosen on 39 finished days and 26 workouts. */
+    const val vivaFloorLoad: Double = 0.75
     const val vivaLoadSteepness: Double = 5.991151
     const val vivaLoadThreshold: Double = 0.31265
+    /** Viva's own: the share of heart-rate load a whole day counts. Single workouts count all of it (39 days, 26 workouts). */
+    const val vivaDayLoadShare: Double = 0.8
+
+    /**
+     * Viva's own: the load a lifting session adds to its heart-rate load. The reference app estimates it from
+     * the activity's type and length alone, and so does this: nothing for the first [liftFreeMinutes] whole
+     * minutes, [liftLoadPerMinute] for each one after.
+     * shortcut: measured on 15 weightlifting sessions of 12 to 60 minutes, refit if longer ones read off.
+     */
+    const val liftLoadPerMinute: Double = 2.9
+    const val liftFreeMinutes: Long = 13
+
+    /** Sports whose time counts as strength activity. */
+    fun isStrength(sport: String): Boolean =
+        sport.lowercase(java.util.Locale.US).let { s -> listOf("weight", "strength", "lift", "functional", "crossfit").any { it in s } }
+
+    /** The lifting load of one session: 0 for any other sport. */
+    fun liftLoad(sport: String, startTs: Long, endTs: Long): Double =
+        if (isStrength(sport)) liftLoadPerMinute * ((endTs - startTs) / 60 - liftFreeMinutes).coerceAtLeast(0) else 0.0
+
+    /** The lifting load of [workouts]. Overlapping rows are one session logged by two sources, counted once. */
+    fun liftLoad(workouts: List<WorkoutRow>): Double {
+        val sessions = ArrayList<WorkoutRow>()
+        for (w in workouts.filter { isStrength(it.sport) }.sortedBy { it.startTs }) {
+            val last = sessions.lastOrNull()
+            if (last != null && w.startTs < last.endTs) {
+                sessions[sessions.lastIndex] = last.copy(endTs = maxOf(last.endTs, w.endTs))
+            } else {
+                sessions.add(w)
+            }
+        }
+        return sessions.sumOf { liftLoad(it.sport, it.startTs, it.endTs) }
+    }
 
     /**
      * Minutes in each Edwards zone, indexed by the zone's own weight: `[0]` is time BELOW zone 1,
@@ -736,6 +776,8 @@ object StrainScorer {
      * @param method [Method.EDWARDS] (default) or [Method.BANISTER].
      * @param sex "male"/"female" — selects the Banister coefficient (ignored by Edwards).
      * @param denominator log-map D (default [strainDenominator]).
+     * @param wholeDay true for a day's total, which counts [vivaDayLoadShare] of its heart-rate load (Edwards only).
+     * @param liftLoad the lifting load inside the window, from [liftLoad] (Edwards only).
      */
     fun strain(
         hr: List<HrSample>,
@@ -751,6 +793,8 @@ object StrainScorer {
         // days. Callers hand this in for the day worth explaining, not for all of them.
         diag: ((String) -> Unit)? = null,
         day: String = "",
+        wholeDay: Boolean = false,
+        liftLoad: Double = 0.0,
     ): Double? {
         val resolvedDenominator = denominator ?: logMapDenominator(method, sex)
         val effMax = maxHR ?: defaultMaxHR().toDouble()
@@ -786,7 +830,7 @@ object StrainScorer {
                     floorRatePerMinute = banisterBaselineRatePerMinute(c))
             }
             Method.EDWARDS -> {
-                vivaLoadTRIMP(hr, restingHR, hrReserve, durations)
+                vivaLoadTRIMP(hr, restingHR, hrReserve, durations, if (wholeDay) vivaDayLoadShare else 1.0, liftLoad)
             }
         }
         val scored = trimpToStrain(trimp, resolvedDenominator)

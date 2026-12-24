@@ -1088,13 +1088,17 @@ fun TodayScreen(
             // effMaxHR resolution matches AnalyticsEngine: manual HR-max override first, else Tanaka from age.
             val effMaxHR = profileStore.hrMaxOverride.takeIf { it > 0 }?.toDouble()
                 ?: if (profileStore.age > 0) StrainScorer.tanakaHRmax(profileStore.age.toDouble()) else null
-            val restingHr = displayMetric?.restingHr?.toDouble() ?: StrainScorer.defaultRestingHR
+            // Viva: measured above the main night's floor, as the saved score is, not the shown resting HR.
+            val nightFloor = runCatching { viewModel.repo.nightFloorHr(viewModel.activeStrapId, start, now) }.getOrNull()
+            val restingHr = (nightFloor ?: displayMetric?.restingHr)?.toDouble() ?: StrainScorer.defaultRestingHR
             StrainScorer.strain(
                 hr = todayHr,
                 maxHR = effMaxHR,
                 restingHR = restingHr,
                 method = NoopPrefs.effortMethod(context),
                 sex = profileStore.sex,
+                wholeDay = true,
+                liftLoad = runCatching { viewModel.repo.liftLoad(viewModel.activeStrapId, start, now) }.getOrDefault(0.0),
             )
         } else {
             null

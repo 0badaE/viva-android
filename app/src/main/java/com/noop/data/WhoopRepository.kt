@@ -1449,7 +1449,8 @@ class WhoopRepository(
             val filledStrain = if (needsStrainFill && strainMaxHR != null) {
                 val samples = dao.hrSamples(hrIds[0], row.startTs, row.endTs, 8000)
                 com.noop.analytics.StrainScorer.strain(
-                    samples, maxHR = strainMaxHR, method = effortMethod, sex = strainSex)
+                    samples, maxHR = strainMaxHR, method = effortMethod, sex = strainSex,
+                    liftLoad = com.noop.analytics.StrainScorer.liftLoad(listOf(row)))
             } else null
             if (strapNative) {
                 // True mean / peak of the very samples the graph + zones + effort use; FILL a null Effort
@@ -2246,6 +2247,18 @@ class WhoopRepository(
      *  them (#28). Exact-duplicate rows are dropped on the (startTs, sport) natural key, active-strap-first. */
     suspend fun workoutsUnion(deviceId: String, from: Long, to: Long, limit: Int = DEFAULT_LIMIT): List<WorkoutRow> =
         dedupWorkoutsByKey(rawWhoopSourceIds(deviceId).flatMap { dao.workouts(it, from, to, limit) })
+
+    /** Viva: the heart-rate floor of the main night that ended after [since], which strain is measured above. */
+    suspend fun nightFloorHr(deviceId: String, since: Long, now: Long): Int? =
+        computedSleepSessionsUnion(deviceId, since - 12 * 3600L, now)
+            .filter { it.endTs > since }.maxByOrNull { it.endTs - it.effectiveStartTs }?.restingHr
+
+    /** Viva: the lifting load ([com.noop.analytics.StrainScorer.liftLoad]) of the sessions of every source starting in [from, to]. */
+    suspend fun liftLoad(deviceId: String, from: Long, to: Long): Double =
+        com.noop.analytics.StrainScorer.liftLoad(
+            workoutsUnion(deviceId, from, to) +
+                listOf("apple-health", "health-connect", "lifting", "activity-file").flatMap { workouts(it, from, to) },
+        )
 
     /** The COMPUTED ("-noop") twin of [workoutsUnion], including grandfathered detected sessions retained
      *  under "<importedDeviceId>-noop", across the computed union ids. */

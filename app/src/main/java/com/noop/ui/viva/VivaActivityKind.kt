@@ -33,7 +33,7 @@ enum class VivaActivityKind(val icon: ImageVector, val color: Color) {
             val s = sport.lowercase(Locale.US)
             return when {
                 "sauna" in s -> SAUNA
-                VivaDashboard.isStrength(sport) -> STRENGTH
+                com.noop.analytics.StrainScorer.isStrength(sport) -> STRENGTH
                 "walk" in s || "hik" in s -> WALK
                 "cycl" in s || "bik" in s -> CYCLING
                 "swim" in s -> SWIM

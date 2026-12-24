@@ -218,18 +218,22 @@ internal object PhysiologicalStepCycleEngine {
                 ?: StrainScorer.defaultRestingHR
             val effectiveMaxHr = maxHROverride
                 ?: profile.age.takeIf { it > 0 }?.let { StrainScorer.tanakaHRmax(it.toDouble()) }
+            val liftLoad = repo.liftLoad(fallbackOwner, window.onset, window.endExclusive - 1L)
             val loadKey = loadCacheKey(
                 window.onset, window.endExclusive,
                 repo.hrUnionFingerprint(fallbackOwner, window.onset, window.endExclusive - 1L),
                 restingHr, effectiveMaxHr, effortMethod, profile,
-            )
+            ) + "|lift=$liftLoad"
             val load = loadCache[window.sleepId]?.takeIf { it.key == loadKey } ?: run {
                 val cycleHr = repo.hrSamplesUnion(
                     fallbackOwner, window.onset, window.endExclusive - 1L, 200_000,
                 )
                 CachedLoad(
                     key = loadKey,
-                    strain = StrainScorer.strain(cycleHr, effectiveMaxHr, restingHr, effortMethod, profile.sex),
+                    strain = StrainScorer.strain(
+                        cycleHr, effectiveMaxHr, restingHr, effortMethod, profile.sex,
+                        wholeDay = true, liftLoad = liftLoad,
+                    ),
                     calories = if (cycleHr.isNotEmpty()) {
                         Calories.estimateDayCalories(cycleHr, profile, effectiveMaxHr, restingHr)
                     } else null,

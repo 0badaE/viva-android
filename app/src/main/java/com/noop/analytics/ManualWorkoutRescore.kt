@@ -48,6 +48,11 @@ object ManualWorkoutRescore {
         scored.kcal?.let { kotlin.math.abs(it - (currentKcal ?: 0.0)) > IMPROVEMENT_MARGIN_KCAL } == true ||
             scored.strain?.let { kotlin.math.abs(it - (currentStrain ?: -1.0)) > 0.005 } == true
 
+    /** The heart-rate floor a workout on [day] is scored above: its own night's, else the latest night before it, else
+     *  the earliest known. [floors] maps a day to its night's floor. */
+    fun floorFor(floors: Map<String, Double>, day: String): Double? =
+        floors.entries.filter { it.key <= day }.maxByOrNull { it.key }?.value ?: floors.entries.minByOrNull { it.key }?.value
+
     /** Recompute avg/peak HR, strain and calories from [windowSamples] (the HR now stored for the
      *  workout's [start, end]). Returns null when there are too few samples to score meaningfully.
      *
@@ -63,6 +68,8 @@ object ManualWorkoutRescore {
         restingHR: Double? = null,
         // #1545: see WorkoutDetector.detect — EDWARDS by default, threaded by the app.
         effortMethod: StrainScorer.Method = StrainScorer.Method.EDWARDS,
+        // Viva: the session's own lifting load, from StrainScorer.liftLoad.
+        liftLoad: Double = 0.0,
     ): Scored? {
         if (windowSamples.size < 2) return null
         val bpms = windowSamples.map { it.bpm }
@@ -73,7 +80,7 @@ object ManualWorkoutRescore {
         val strain = StrainScorer.strain(
             windowSamples, maxHR = hrMax,
             restingHR = restingHR ?: StrainScorer.defaultRestingHR,
-            method = effortMethod, sex = profile.sex,
+            method = effortMethod, sex = profile.sex, liftLoad = liftLoad,
         )
         val kcalRaw = Calories.estimateBoutCalories(windowSamples, profile, hrMax, restingHR).first
         return Scored(avg, peak, strain, if (kcalRaw > 0) kcalRaw else null)

@@ -26,6 +26,7 @@ import com.noop.analytics.SleepMark
 import com.noop.analytics.SleepMarkType
 import com.noop.analytics.Sport
 import com.noop.analytics.Calories
+import com.noop.analytics.ManualWorkoutRescore
 import com.noop.analytics.StrainScorer
 import com.noop.analytics.UserProfile
 import com.noop.analytics.WorkoutSport
@@ -1810,7 +1811,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val strain = if (samples.size >= 2)
             StrainScorer.strain(samples, maxHR = profileStore.hrMax.toDouble(),
                 restingHR = restingHR, method = NoopPrefs.effortMethod(appContext),
-                sex = profileStore.sex) else null
+                sex = profileStore.sex,
+                liftLoad = StrainScorer.liftLoad(w.sport.name, w.startMs / 1000, endMs / 1000)) else null
         // Estimate calories from the captured HR window (same Keytel/Harris–Benedict model the
         // auto-detector uses) so a manual session shows energy too, not just duration/strain. (#117)
         val energyKcal = if (samples.size >= 2)
@@ -1842,7 +1844,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         buzz(2, HapticPrefs.WORKOUT)
         viewModelScope.launch {
-            val saved = runCatching { repository.upsertWorkouts(listOf(row)) }.isSuccess
+            // Viva: the saved row is scored above the night's floor, as its day is. That read suspends, so the
+            // summary shows the figure above until it lands.
+            val floor = runCatching { repository.nightFloorHr(activeStrapId, endMs / 1000 - 86_400L, endMs / 1000) }.getOrNull()
+            val scoredRow = floor?.let {
+                ManualWorkoutRescore.scored(
+                    samples, currentProfile(), profileStore.hrMax.toDouble(), it.toDouble(), NoopPrefs.effortMethod(appContext),
+                    StrainScorer.liftLoad(listOf(row)),
+                )
+            }?.let { row.copy(strain = it.strain, energyKcal = it.kcal) } ?: row
+            if (_lastWorkout.value == row) _lastWorkout.value = scoredRow
+            val saved = runCatching { repository.upsertWorkouts(listOf(scoredRow)) }.isSuccess
             // #528: persist the live 1 Hz workout HR into hrSample so it can export to Health Connect
             // at full resolution NOW (the HR export keeps workout-window samples un-decimated), instead
             // of only after the next strap offload sync. IGNORE-on-conflict makes a later sync of the
@@ -1853,7 +1865,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // update without leaving and re-entering the screen.
             if (saved) loadWorkouts()
             if (_hcWriteback.value) {
-                runCatching { HealthConnectWriter.writeExercise(appContext, row, w.sport.exerciseType) }
+                runCatching { HealthConnectWriter.writeExercise(appContext, scoredRow, w.sport.exerciseType) }
                 // #528: export the just-captured HR series now (workout row already upserted above, so
                 // the export's window logic keeps these samples at full 1 Hz rather than ~1/30 s).
                 writebackHealthConnectNow()

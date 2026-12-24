@@ -3,6 +3,7 @@ package com.noop.analytics
 import com.noop.data.HrSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +29,15 @@ class ManualWorkoutRescoreRestingHrTest {
 
     /** A measured resting of 45 must score the same window strictly higher than the default 60:
      *  148 bpm is 71.0% of a 45-resting reserve (zone 3) but 67.7% of a 60-resting one (zone 2). */
+    @Test
+    fun aWorkoutIsScoredAboveItsOwnNightsFloor() {
+        val floors = mapOf("2026-01-03" to 52.0, "2026-01-01" to 50.0)
+        assertEquals(52.0, ManualWorkoutRescore.floorFor(floors, "2026-01-03")!!, 0.0)
+        assertEquals(50.0, ManualWorkoutRescore.floorFor(floors, "2026-01-02")!!, 0.0)
+        assertEquals(50.0, ManualWorkoutRescore.floorFor(floors, "2025-12-31")!!, 0.0)
+        assertNull(ManualWorkoutRescore.floorFor(emptyMap(), "2026-01-01"))
+    }
+
     @Test
     fun measuredRestingScoresHigherThanTheDefaultForAFitWearer() {
         val default = ManualWorkoutRescore.scored(window(), profile, hrMax)

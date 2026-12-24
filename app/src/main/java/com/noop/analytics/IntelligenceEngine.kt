@@ -1081,6 +1081,7 @@ object IntelligenceEngine {
             val skinReads = readDaySkinAndWristOff(
                 repo, owner, from, to, ownerSource, skinFamilyByOwner, skinWornToleranceByOwner,
                 skinAnchorByOwner, skinAnchorResolvedOwners, skinAnchorScanFrom, skinAnchorScanTo, hr,
+                dayStart,
             )
             val skin = skinReads.skin
             val spo2 = skinReads.spo2
@@ -1209,6 +1210,7 @@ object IntelligenceEngine {
                 dayHr = dayHr,
                 daySteps = daySteps,
                 dayGravity = dayGrav,
+                dayLiftLoad = skinReads.liftLoad,
                 skinTemp = skin,
                 skinTempFamily = skinFamily,   // #938
                 skinTempAnchorRaw = skinAnchorRaw,   // #938 second capture: per-device worn anchor
@@ -2109,17 +2111,9 @@ object IntelligenceEngine {
         // #137: a manually-started workout is scored from sparse live HR at save time , near-zero
         // calories/strain on a 5/MG. Now that offloaded HR may cover the window, re-score the
         // under-sampled ones from that denser data.
-        // #950: score the workout against the wearer's MEASURED resting HR, not the hardcoded 60 —
-        // the day total two lines up already uses the measured value, and the mismatch is what made a
-        // workout's Effort incomparable to its own day's. The most recent scored day that has one is the
-        // best available estimate; null (cold start) keeps the old default.
-        // FIRST, not last: `out` is NEWEST-FIRST, because the scoring loop counts backwards from today
-        // (`for (offset in 0 until maxDays)` with `dayStart = nowLocalMidnight - offset * SECONDS_PER_DAY`),
-        // so out[0] is today and the tail is the oldest day in the window. Taking the last match would have
-        // scored today's workout against a resting HR up to `maxDays` old.
-        val measuredResting = out.firstOrNull { it.rhr != null }?.rhr?.toDouble()
+        // Viva: each is scored above its own night's heart-rate floor, as the day it sits in is.
         rescoreManualWorkouts(repo, profile, importedDeviceId, maxHROverride, nowSeconds,
-            measuredResting, effortMethod)
+            scoredNights, tzOffsetSeconds, effortMethod)
 
         return out to (healDropped.size + bandDropped)
     }
@@ -2367,15 +2361,15 @@ object IntelligenceEngine {
         deviceId: String,
         maxHROverride: Double?,
         nowSeconds: Long,
-        // #950: the wearer's measured resting HR (most recent scored day), threaded into scored() so the
-        // rescore uses the same %HRR denominator as the day total. null → the scorer's default.
-        restingHR: Double? = null,
+        scoredNights: List<DayResult>,
+        tzOffsetSeconds: Long,
         // #1545: the pass's Effort recipe, so a rescored manual workout matches the day it sits in.
         effortMethod: StrainScorer.Method = StrainScorer.Method.EDWARDS,
     ) {
         val since = nowSeconds - 14L * 86_400L
         val rows = runCatching { repo.workouts(deviceId, since, nowSeconds) }.getOrNull() ?: return
         val hrMax = maxHROverride ?: (208.0 - 0.7 * profile.age)   // Tanaka, matching endWorkout
+        val floors = scoredNights.mapNotNull { n -> n.strainRestingHr?.let { n.daily.day to it } }.toMap()
         val updated = ArrayList<WorkoutRow>()
         for (row in rows) {
             if (row.source != "manual") continue
@@ -2391,7 +2385,8 @@ object IntelligenceEngine {
                 ManualWorkoutRescore.denselyCovered(samples.size, row.endTs - row.startTs)
             if (!underScored && !dense) continue
             val s = ManualWorkoutRescore.scored(
-                samples, profile, hrMax, restingHR, effortMethod) ?: continue
+                samples, profile, hrMax, ManualWorkoutRescore.floorFor(floors, AnalyticsEngine.dayString(row.startTs, tzOffsetSeconds)),
+                effortMethod, StrainScorer.liftLoad(listOf(row))) ?: continue
             if (dense) {
                 if (ManualWorkoutRescore.differs(s, row.energyKcal, row.strain)) {
                     updated.add(row.copy(energyKcal = s.kcal ?: row.energyKcal, avgHr = s.avgHr,
@@ -3140,7 +3135,8 @@ object IntelligenceEngine {
         val (count, maxTs) = repo.hrFingerprintWindow(owner, from, to)
         val streams = repo.dayStreamFingerprint(owner, from, to)
         return AnalyzeRecentDayCache.cacheKey(owner, count, maxTs, skinAnchor,
-            streams = streams + "|rrAlias5=$unlabelledAliasOfWhoop5", hrvWindowDetail = hrvWindowDetail)
+            // A session logged, relabelled or re-timed changes the day's strain without touching a stream.
+            streams = "lift=${repo.liftLoad(owner, from, to)}|" + streams + "|rrAlias5=$unlabelledAliasOfWhoop5", hrvWindowDetail = hrvWindowDetail)
     }
 
     /** The pass-1 R-R sliding read window. Same reason as [hrReadWindow] for living out here. */
@@ -3190,6 +3186,7 @@ object IntelligenceEngine {
         skinAnchorScanFrom: Long,
         skinAnchorScanTo: Long,
         hr: List<com.noop.data.HrSample>,
+        dayMidnight: Long,
     ): DaySkinReads {
         val skin = repo.skinTempSamples(owner, from, to, StreamReadCap.SKIN)
         // #93: WHOOP 4.0 raw SpO2 PPG samples for the night; analyzeDay banks the nightly red/IR ADC
@@ -3236,7 +3233,8 @@ object IntelligenceEngine {
         // short off-wrist tail survives. Pairing needs WRIST_ON too (to bound each interval); a span
         // still open at the window end closes at `to`. Empty when the strap emitted no wrist events.
         val wristOff = AnalyticsEngine.offWristIntervals(repo.events(owner, from, to, STREAM_LIMIT), to, hr)
-        return DaySkinReads(skin, spo2, skinFamily, skinWornToleranceSec, skinAnchorRaw, wristOff)
+        return DaySkinReads(skin, spo2, skinFamily, skinWornToleranceSec, skinAnchorRaw, wristOff,
+            repo.liftLoad(owner, dayMidnight, dayMidnight + SECONDS_PER_DAY - 1))
     }
 
     /** What [readDaySkinAndWristOff] hands back. A holder rather than loose returns so the call site
@@ -3248,6 +3246,8 @@ object IntelligenceEngine {
         val skinWornToleranceSec: Long,
         val skinAnchorRaw: Double?,
         val wristOff: List<Pair<Long, Long>>,
+        // Viva: the calendar day's lifting load. Read here because a read in the caller breaks its bytecode budget.
+        val liftLoad: Double,
     )
 
     /**

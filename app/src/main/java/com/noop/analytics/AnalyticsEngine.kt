@@ -357,6 +357,8 @@ object AnalyticsEngine {
         dayHr: List<HrSample>? = null,
         daySteps: List<StepSample>? = null,
         dayGravity: List<GravitySample>? = null,
+        // Viva: the lifting load of the day's logged sessions, added to its strain (see StrainScorer.liftLoad).
+        dayLiftLoad: Double = 0.0,
         // Wear-gated nightly skin-temp mean is harvested here (baseline-independent); IntelligenceEngine
         // seeds a personal baseline from these means across nights and re-derives skinTempDevC in pass 2
         // (same two-pass shape as avgHrv→recovery). (PR #85)
@@ -910,6 +912,8 @@ object AnalyticsEngine {
             // `workout detect` and `sleep-detect` lines beside it already use.
             diag = strainDiag,
             day = day,
+            wholeDay = true,
+            liftLoad = dayLiftLoad,
         )
         // #2438 step 0 asks two things of a contributed log: whether the day was scored against the
         // user's own setting or against the age formula, and how far the day's own heart rate ran above

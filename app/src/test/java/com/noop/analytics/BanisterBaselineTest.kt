@@ -38,8 +38,7 @@ class BanisterBaselineTest {
             val hr = dayAt(frac, 24 * 60)
             val ed = score(hr, StrainScorer.Method.EDWARDS) ?: 0.0
             val ba = score(hr, StrainScorer.Method.BANISTER) ?: 0.0
-            // Viva: the default curve starts at its floor, as the reference app does: a still day reads about 3.8 of 21.
-            assertEquals("edwards @ $frac sits on the floor", vivaStrainOfLoad(0.0), ed, 0.01)
+            assertEquals("edwards @ $frac", 0.0, ed, 0.01)
             assertEquals("banister @ $frac", 0.0, ba, 0.01)
         }
     }

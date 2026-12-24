@@ -207,8 +207,8 @@ class VivaHomeMapperTest {
         // No shares: 60, 113 and 150 bpm against 55 rest and 185 max are 4, 45 and 73 %HRR (zone 1 starts at 40).
         val buckets = listOf(60.0, 113.0, 150.0, 150.0).mapIndexed { i, bpm -> com.noop.data.HrBucket(bucket = i * 150L, avgBpm = bpm, minBpm = bpm, maxBpm = bpm) }
         assertEquals(listOf(2.5, 2.5, 0.0, 5.0, 0.0, 0.0), VivaDashboard.zoneMinutes(w.copy(zonesJSON = null), buckets, 55.0, 185.0))
-        assertTrue(VivaDashboard.isStrength("Weightlifting"))
-        assertFalse(VivaDashboard.isStrength("Walking"))
+        assertTrue(com.noop.analytics.StrainScorer.isStrength("Weightlifting"))
+        assertFalse(com.noop.analytics.StrainScorer.isStrength("Walking"))
     }
 
     @Test

@@ -138,10 +138,10 @@ class ChargeEffortRestScoringTest {
 
     @Test
     fun effort_lightDayHonestlyScoresZeroNotFabricated() {
-        // Viva: light heart rate (24% of reserve, under the 31% threshold) earns nothing over the floor, and the sparse
-        // path must not invent more. With max 184 / rest 60, twenty minutes at 90 bpm score the floor on both cadences.
-        assertEquals(17.89, StrainScorer.strain(hrConstant(90, n = 1200), maxHR = 184.0, restingHR = 60.0))
-        assertEquals(17.89, StrainScorer.strain(hrEvery(90, 40), maxHR = 184.0, restingHR = 60.0))
+        // Viva: light heart rate (24% of reserve, under the 31% threshold) earns nothing, and the sparse path must
+        // not invent any. With max 184 / rest 60, twenty minutes at 90 bpm score zero on both cadences.
+        assertEquals(0.0, StrainScorer.strain(hrConstant(90, n = 1200), maxHR = 184.0, restingHR = 60.0))
+        assertEquals(0.0, StrainScorer.strain(hrEvery(90, 40), maxHR = 184.0, restingHR = 60.0))
     }
 
     @Test
