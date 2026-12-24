@@ -4,8 +4,8 @@ Every score the Viva Android app shows, as the formula it runs, with a worked ex
 computed on the phone from the strap's raw streams: 1 Hz heart rate, beat-to-beat RR intervals, motion,
 skin temperature and the strap's own sleep state.
 
-**Off by** compares Viva with WHOOP's own number for the same night or day on one wearer (WHOOP MG,
-Oct–Dec 2026), as a mean absolute error. One wearer is a small sample, so treat fitted constants as
+**Off by** compares Viva with WHOOP's own number for the same night or day on one wearer (WHOOP MG and
+5.0, Oct–Dec 2026), as a mean absolute error. One wearer is a small sample, so treat fitted constants as
 provisional.
 
 <p align="center"><img src="docs/formula-comparison.svg" width="100%" alt="How far each Viva score lands from WHOOP, against the same formulas fed WHOOP's own inputs and other open formulas" /></p>
@@ -20,9 +20,9 @@ into a score). The two Viva dots split them apart:
   numbers WHOOP measured: the score Viva would give if its measurements matched WHOOP's exactly.
 - **The gap between blue and orange** is the whole cost of measuring independently, without WHOOP's
   private processing: 1.7 points on recovery and 2.5 on sleep performance.
-- **The other open formulas**, fed the same data as Viva, land further from WHOOP: wearable5.0 is 5.5 % off
-  on sleep performance against Viva's 4.7 %, and 5.8 % on strain against Viva's 3.5 %. On recovery they were
-  handed WHOOP's own data, the easier footing, and still miss by 16.8 % and 20.5 %.
+- **The other open formulas** land further from WHOOP. Fed the same data as Viva, wearable5.0 is 5.5 % off on
+  sleep performance against Viva's 4.7 %. On strain it is 5.8 % off over 21 days, and Viva is 1.9 % off over 39.
+  On recovery the other formulas were handed WHOOP's own data, the easier footing, and still miss by 16.8 % and 20.5 %.
 
 ## Where Viva stands out
 
@@ -140,17 +140,39 @@ $$\text{consistency} = \text{mean over previous nights of}\ \frac{\text{overlap}
 
 ## Strain
 
-$$\text{strain} = 3.76 + 8.53\ln(1 + 0.0106 \cdot \text{load})$$
+$$\text{strain} = 3.76\,(1 - e^{-\text{load}/0.75}) + 8.53\ln(1 + 0.0106 \cdot \text{load})$$
 
-$$\text{load} = \sum_{\text{minutes}} e^{5.99\,(x - 0.5)} \qquad x = \frac{\text{heart rate} - \text{resting}}{\text{maximum} - \text{resting}}$$
+$$\text{load} = s \cdot \text{heart-rate load} + \text{lifting load}$$
 
+$$\text{heart-rate load} = \sum_{\text{minutes}} e^{5.99\,(x - 0.5)} \qquad x = \frac{\text{heart rate} - \text{resting}}{\text{maximum} - \text{resting}}$$
+
+$$\text{lifting load} = 2.9 \cdot \max(0,\ \text{session minutes} - 13)$$
+
+- $s$: 0.8 for a whole day, 1 for a single workout
 - $x$: intensity, each minute at its mean heart rate. Only minutes above 0.31 count
-- A day with no qualifying minutes reads 3.8
+- Resting: the night's lowest 5-minute mean heart rate, a few beats under the resting HR that Viva shows
+- Session minutes: the whole minutes of a session saved as weightlifting, strength, functional fitness, or CrossFit.
+  Every other sport has no lifting load. A session logged by two sources counts once
+- No effort scores 0. The first few minutes of effort fill in the 3.76
 
-**Example:** 45 minutes at 150 bpm, with resting 60 and maximum 190, gives **11.6**.
+The lifting load depends on length alone, because heart rate can't see muscular work. WHOOP also
+[estimates it from the activity type and duration](https://www.whoop.com/ca/en/thelocker/how-whoop-measures-muscular-load/)
+when no exercises are logged.
 
-Source: [majcheradam/whoop-formulas](https://github.com/majcheradam/whoop-formulas) (MIT).
-**Off by** 0.74 (21 days, 15 within 0.5). Lifting days read 3–4 low: heart rate can't see muscular load.
+**Example:** resting 60, maximum 190.
+
+| Effort | Load | Strain |
+|---|---|---|
+| A 45-minute run at 150 bpm | 142 | **11.6** |
+| A whole day with that run as its only effort | 114 | **10.5** |
+| 45 minutes of weightlifting at 110 bpm | 23 + 93 | **10.6** |
+| 45 minutes of walking at 110 bpm | 23 | **5.6** |
+
+Source: the curve and the heart-rate load are from [majcheradam/whoop-formulas](https://github.com/majcheradam/whoop-formulas)
+(MIT). The start at 0, the 0.8, and the lifting load are fitted by Viva.
+**Off by** 0.40 for a day (39 days on two accounts, 36 within 1, the worst 2.3), with each day scored on a day share
+chosen without it. Lifting sessions are 0.15 off (15 sessions of 12 to 60 minutes, each predicted from the other 14).
+For 10 of those sessions, the heart-rate load is estimated from WHOOP's average heart rate.
 
 ---
 
@@ -279,4 +301,7 @@ $$\text{active minute} = (x \ge 0.30\ \text{and motion} \ge 0.12)\ \text{or}\ x 
 2. **Recovery's first 10 nights.** Until 10 earlier nights with an HRV exist, Viva's own Charge scores recovery and
    misses WHOOP by far more (up to 30 points on a first night).
 3. **Restless nights.** WHOOP starts the night at the first still stretch and bridges short wake-ups.
-4. **Strain on lifting days**, which needs a signal beyond heart rate.
+4. **Lifting that isn't labelled.** Viva can't recognise a lifting session by itself, so one saved as another sport
+   scores on heart rate alone. A wrong start or end time also moves the score, because the lifting load is all length.
+5. **Other muscular work.** The lifting load is measured on weightlifting only. Functional fitness and CrossFit use
+   the same numbers untested, and HIIT scores on heart rate alone.
